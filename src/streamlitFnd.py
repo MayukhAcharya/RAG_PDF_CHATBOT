@@ -60,9 +60,22 @@ if userQuery := st.chat_input(
 
     with st.chat_message("assistant"):
         try:
-            stream = createFinalFlow(userQuery, history, st.session_state.pdf_path)
-            with st.spinner("Indexing PDF (first question only) and thinking..."):
-                first = next(stream, None)  # indexing + retrieval + LLM startup
+            # the marker file records that this PDF was indexed before
+            marker = Path(st.session_state.pdf_path).with_suffix(".indexed")
+            spinner_text = (
+                "Thinking..."
+                if marker.exists()
+                else "Indexing PDF (first question only) and thinking..."
+            )
+
+            with st.spinner(spinner_text):
+                stream = createFinalFlow(userQuery, history, st.session_state.pdf_path)
+                first = next(
+                    stream, None
+                )  # indexing (if needed) + retrieval + LLM startup
+
+            marker.touch()  # got this far, so indexing succeeded
+
             chunks = itertools.chain([first] if first is not None else [], stream)
             answer = st.write_stream(chunks)
         except Exception as e:
