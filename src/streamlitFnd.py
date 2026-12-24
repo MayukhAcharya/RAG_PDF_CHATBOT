@@ -5,6 +5,7 @@ from pathlib import Path
 import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
 from src.pdfChatbot import createFinalFlow
+from src.utils.validatePdf import validate_pdf
 
 UPLOAD_DIR = Path("uploads")
 UPLOAD_DIR.mkdir(exist_ok=True)
@@ -27,13 +28,21 @@ with st.sidebar:
         digest = hashlib.sha256(data).hexdigest()
         path = UPLOAD_DIR / f"{digest}.pdf"
 
-        # new file -> save it and reset the chat (no indexing yet)
+        # validate only when it's a different file
         if st.session_state.pdf_path != str(path):
-            if not path.exists():
-                path.write_bytes(data)
-            st.session_state.pdf_path = str(path)
-            st.session_state.pdf_name = uploaded.name
-            st.session_state.messages = []
+            error = validate_pdf(data)
+            if error:
+                st.error(error)
+                # disable chat so the previous PDF isn't queried by mistake
+                st.session_state.pdf_path = None
+                st.session_state.pdf_name = None
+                st.session_state.messages = []
+            else:
+                if not path.exists():
+                    path.write_bytes(data)
+                st.session_state.pdf_path = str(path)
+                st.session_state.pdf_name = uploaded.name
+                st.session_state.messages = []
 
     if st.session_state.pdf_name:
         st.caption(f"Active PDF: {st.session_state.pdf_name}")
