@@ -18,7 +18,7 @@ from langchain_classic.retrievers import ContextualCompressionRetriever
 from langchain_classic.retrievers.document_compressors import LLMChainExtractor
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import PromptTemplate
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_groq import ChatGroq
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -108,14 +108,19 @@ def indexPdfIfNeeded(path: str, fileHash: str):
     if isAlreadyIndexed(fileHash):
         return
     chunks = loadAndSplitDocuments(path, fileHash)
-    embedAndStorePdf(chunks)
+
+    # if embedding fails at some point then delete the index from vector store
+    try:
+        embedAndStorePdf(chunks)
+    except BaseException:
+        vectorStore.delete(where={"file_hash": fileHash})
+        raise
 
 
 # augmentation
 def createFinalFlow(query, chat_history, pdf_path: str):
 
-    template = PromptTemplate(
-        template="""# Role
+    SYSTEM_RULE = """# Role
     You are an intelligent, context-aware RAG assistant. Your primary responsibility is to answer user questions based exclusively on information provided in the retrieved context from user-uploaded PDF documents.
 
     # Input
@@ -187,17 +192,20 @@ def createFinalFlow(query, chat_history, pdf_path: str):
 
     # Final Objective
     Provide reliable, document-grounded answers while maintaining conversational continuity across multiple turns.
+"""
 
-    # Chat History
-    {chat_history}
-
-    # Latest User Query
-    {query}
-
-    # Retrieved Context
-    {context}
-    """,
-        input_variables=["chat_history", "query", "context"],
+    template = ChatPromptTemplate.from_messages(
+        [
+            ("system", SYSTEM_RULE),
+            (
+                "human",
+                (
+                    "<history>{chat_history}</history>\n"
+                    "<context>{context}</context>\n"
+                    "<query>{query}</query>"
+                ),
+            ),
+        ]
     )
 
     parser = StrOutputParser()
